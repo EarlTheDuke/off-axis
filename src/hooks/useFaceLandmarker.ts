@@ -60,8 +60,8 @@ export const useFaceLandmarker = ({
   // Check CDN availability
   const checkCdnAvailability = useCallback(async () => {
     try {
-      const wasmPath = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm/vision_wasm_internal.js';
-      const modelPath = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+      const wasmPath = '/mediapipe/tasks-vision/wasm/vision_wasm_internal.js';
+      const modelPath = '/mediapipe/models/face_landmarker.task';
       
       // Try to fetch both the WASM and model files
       const results = await Promise.all([
@@ -95,7 +95,7 @@ export const useFaceLandmarker = ({
           }
           
           console.log("Importing vision module");
-          visionPromise = import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3');
+          visionPromise = import('@mediapipe/tasks-vision');
         } else {
           throw new Error('Cannot load vision module: window is not defined');
         }
@@ -136,14 +136,14 @@ export const useFaceLandmarker = ({
       // Resolve the vision tasks
       console.log("Resolving FilesetResolver");
       const filesetResolver = await FilesetResolver.forVisionTasks(
-        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm"
+        '/mediapipe/tasks-vision/wasm'
       );
       
       // Create the FaceLandmarker instance
       console.log("Creating FaceLandmarker");
       faceLandmarkerRef.current = await FaceLandmarker.createFromOptions(filesetResolver, {
         baseOptions: {
-          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+          modelAssetPath: '/mediapipe/models/face_landmarker.task',
           delegate: 'GPU'
         },
         outputFaceBlendshapes: true,

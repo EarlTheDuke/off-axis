@@ -32,48 +32,6 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
   const [cameraReady, setCameraReady] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
-  const [cdnAvailable, setCdnAvailable] = useState(true);
-
-  // Check if MediaPipe is available
-  useEffect(() => {
-    const checkMediaPipeAvailability = () => {
-      // Check if MediaPipe libraries are loaded
-      const isAvailable = 
-        typeof window.FaceMesh !== 'undefined' && 
-        typeof window.Camera !== 'undefined' && 
-        typeof window.drawConnectors !== 'undefined';
-      
-      setCdnAvailable(isAvailable);
-      return isAvailable;
-    };
-    
-    // Initial check
-    checkMediaPipeAvailability();
-    
-    // Set up a periodic check
-    const intervalId = setInterval(checkMediaPipeAvailability, 1000);
-    
-    // Wait a bit and retry if not available initially
-    const timeoutId = setTimeout(() => {
-      if (!checkMediaPipeAvailability()) {
-        console.log("MediaPipe not available after timeout, reloading scripts");
-        // Reload scripts if not available after delay
-        const head = document.getElementsByTagName('head')[0];
-        
-        ['camera_utils', 'drawing_utils', 'face_mesh'].forEach(lib => {
-          const script = document.createElement('script');
-          script.src = `https://cdn.jsdelivr.net/npm/@mediapipe/${lib}/${lib}.js`;
-          script.crossOrigin = 'anonymous';
-          head.appendChild(script);
-        });
-      }
-    }, 3000);
-    
-    return () => {
-      clearInterval(intervalId);
-      clearTimeout(timeoutId);
-    };
-  }, []);
 
   const handleWebcamLoad = () => {
     console.log("Webcam loaded");
@@ -169,41 +127,29 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
     ctx.restore();
   };
 
-  // Initialize and start FaceMesh
   const startFaceMesh = () => {
     if (!webcamRef.current || !webcamRef.current.video || !canvasRef.current || isRunning) return;
-    
+
     try {
       setIsLoading(true);
-      
-      // Check if MediaPipe is available
-      if (!cdnAvailable) {
-        throw new Error('MediaPipe libraries are not available. Please check your internet connection and try again.');
-      }
-      
+
       console.log("Initializing FaceMesh");
-      
-      // Initialize face mesh
+
       faceMeshRef.current = new window.FaceMesh({
-        locateFile: (file: string) => {
-          return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
-        }
+        locateFile: (file: string) => `/mediapipe/face_mesh/${file}`
       });
-      
-      // Set options
+
       faceMeshRef.current.setOptions({
         maxNumFaces: 1,
         refineLandmarks: true,
         minDetectionConfidence: 0.5,
         minTrackingConfidence: 0.5
       });
-      
-      // Set up results handler
+
       faceMeshRef.current.onResults(onResults);
-      
+
       console.log("Creating camera instance");
-      
-      // Initialize camera
+
       cameraRef.current = new window.Camera(webcamRef.current.video, {
         onFrame: async () => {
           if (faceMeshRef.current && webcamRef.current && webcamRef.current.video) {
@@ -217,8 +163,7 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
         width: 640,
         height: 480
       });
-      
-      // Start camera
+
       console.log("Starting camera");
       cameraRef.current.start()
         .then(() => {
@@ -240,24 +185,22 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
     }
   };
 
-  // Stop FaceMesh
   const stopFaceMesh = () => {
     try {
       if (cameraRef.current) {
         cameraRef.current.stop();
       }
-      
+
       if (faceMeshRef.current) {
         faceMeshRef.current.close();
       }
-      
+
       setIsRunning(false);
     } catch (error) {
       console.error("Error stopping face mesh:", error);
     }
   };
 
-  // Clean up when component unmounts
   useEffect(() => {
     return () => {
       stopFaceMesh();
@@ -271,20 +214,17 @@ const FaceMeshView: React.FC<FaceMeshViewProps> = ({ onHeadPoseUpdate }) => {
     }
   }, [cameraReady, isRunning]);
 
-  // Handle retry when there's an error
   const handleRetry = () => {
     setLastError(null);
     if (isRunning) {
       stopFaceMesh();
     }
-    
-    // Small delay to ensure everything is cleaned up
+
     setTimeout(() => {
       startFaceMesh();
     }, 500);
   };
 
-  // Handle refresh page
   const handleRefreshPage = () => {
     window.location.reload();
   };

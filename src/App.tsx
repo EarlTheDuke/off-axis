@@ -8,8 +8,6 @@ import { HeadPose, HeadPoseTracker } from './utils/headPose';
 import { calibrationManager, CalibrationData } from './utils/calibration';
 
 function App() {
-  const [isCdnAvailable, setIsCdnAvailable] = useState(true);
-  const [isCheckingCdn, setIsCheckingCdn] = useState(true);
   const [currentHeadPose, setCurrentHeadPose] = useState<HeadPose | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showCalibration, setShowCalibration] = useState(false);
@@ -20,41 +18,6 @@ function App() {
   const [shoeRotation, setShoeRotation] = useState({ x: 0, y: -0.628, z: 0 });
   const headPoseTrackerRef = useRef(new HeadPoseTracker(0.3));
   const threeViewRef = useRef<ThreeViewHandle>(null);
-
-  useEffect(() => {
-    const checkCdnAvailability = async () => {
-      setIsCheckingCdn(true);
-      try {
-        const faceMeshResponse = await fetch(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js',
-          { method: 'HEAD' }
-        );
-
-        const cameraResponse = await fetch(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js',
-          { method: 'HEAD' }
-        );
-
-        const drawingResponse = await fetch(
-          'https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js',
-          { method: 'HEAD' }
-        );
-
-        setIsCdnAvailable(faceMeshResponse.ok && cameraResponse.ok && drawingResponse.ok);
-      } catch (error) {
-        console.error('Error checking CDN availability:', error);
-        setIsCdnAvailable(false);
-      } finally {
-        setIsCheckingCdn(false);
-      }
-    };
-
-    checkCdnAvailability();
-
-    const intervalId = setInterval(checkCdnAvailability, 60000);
-
-    return () => clearInterval(intervalId);
-  }, []);
 
   const handleHeadPoseUpdate = useCallback((rawPose: HeadPose | null) => {
     if (rawPose) {
@@ -162,14 +125,6 @@ function App() {
   return (
     <div className="min-h-screen bg-gray-900 flex flex-col relative">
       <main className="flex-1 relative">
-        {!isCheckingCdn && !isCdnAvailable && (
-          <div className="absolute top-4 left-4 right-4 z-30 max-w-2xl mx-auto p-3 bg-yellow-50 text-yellow-800 rounded-md">
-            <p className="text-sm">
-              We're having trouble connecting to the required resources. Please check your internet connection.
-            </p>
-          </div>
-        )}
-
         <div className="absolute inset-0">
           <ThreeView
             headPose={currentHeadPose}

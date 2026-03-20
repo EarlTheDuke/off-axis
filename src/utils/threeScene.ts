@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { HeadPose } from './headPose';
 import { OffAxisCamera } from './offAxisCamera';
 import { calibrationManager, CalibrationData } from './calibration';
@@ -23,13 +21,15 @@ export class ThreeSceneManager {
   private debugMode: boolean = false;
   private debugHelpers: THREE.Object3D[] = [];
   private roomObjects: THREE.Object3D[] = [];
+  private particles: THREE.Points | null = null;
+  private clock = new THREE.Clock();
 
   constructor(options: ThreeSceneOptions) {
     const width = options.width || options.container.clientWidth;
     const height = options.height || options.container.clientHeight;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x1a1a1a);
+    this.scene.background = new THREE.Color(0x0a0a12);
 
     this.camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000);
     this.camera.position.z = 5;
@@ -47,46 +47,148 @@ export class ThreeSceneManager {
     });
     this.renderer.setSize(width, height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.2;
     options.container.appendChild(this.renderer.domElement);
 
-    this.loadShoeModel();
+    this.buildCityScene();
     this.createWireframeRoom();
     this.createDebugHelpers();
   }
 
-  private loadShoeModel(): void {
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+  private buildCityScene(): void {
+    const ambientLight = new THREE.AmbientLight(0x1a1a3a, 0.3);
     this.scene.add(ambientLight);
 
-    const directionalLight1 = new THREE.DirectionalLight(0xffffff, 0.8);
-    directionalLight1.position.set(1, 1, 1);
-    this.scene.add(directionalLight1);
+    const moonLight = new THREE.DirectionalLight(0x4466aa, 0.4);
+    moonLight.position.set(0.5, 1, 0.5);
+    this.scene.add(moonLight);
 
-    const directionalLight2 = new THREE.DirectionalLight(0xffffff, 0.5);
-    directionalLight2.position.set(-1, -1, 0.5);
-    this.scene.add(directionalLight2);
+    const screenDims = this.offAxisCamera.getScreenDimensions();
+    const roomW = screenDims.width;
+    const roomH = screenDims.height;
+    const roomD = 0.35;
+    const floorY = -roomH / 2;
 
-    const dracoLoader = new DRACOLoader();
-    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
-    dracoLoader.setDecoderConfig({ type: 'js' });
+    const cityGroup = new THREE.Group();
 
-    const loader = new GLTFLoader();
-    loader.setDRACOLoader(dracoLoader);
+    // --- Ground plane with neon grid ---
+    const groundGeo = new THREE.PlaneGeometry(roomW * 0.95, roomD * 0.95, 16, 16);
+    const groundMat = new THREE.MeshBasicMaterial({
+      color: 0x000008,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.35,
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(0, floorY + 0.001, -roomD / 2);
+    cityGroup.add(ground);
 
-    loader.load(
-      '/models/shoe.glb',
-      (gltf) => {
-        this.model = gltf.scene;
-        this.model.position.set(0, -0.09, -0.03);
-        this.model.rotation.set(0, -0.628, 0);
-        this.model.scale.set(0.071, 0.071, 0.071);
-        this.scene.add(this.model);
-      },
-      undefined,
-      (error) => {
-        console.error('Error loading shoe model:', error);
-      }
+    // Solid dark ground underneath the grid
+    const solidGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(roomW, roomD),
+      new THREE.MeshBasicMaterial({ color: 0x050510 })
     );
+    solidGround.rotation.x = -Math.PI / 2;
+    solidGround.position.set(0, floorY, -roomD / 2);
+    cityGroup.add(solidGround);
+
+    // --- Buildings ---
+    const palette = [0x00ffff, 0xff00ff, 0xff6600, 0x00ff88, 0xffee00, 0x8844ff];
+    const buildingCount = 45;
+    const rng = this.seededRandom(42);
+
+    for (let i = 0; i < buildingCount; i++) {
+      const bw = 0.008 + rng() * 0.018;
+      const bd = 0.008 + rng() * 0.018;
+      const bh = 0.01 + rng() * 0.08;
+
+      const x = (rng() - 0.5) * roomW * 0.85;
+      const z = -(rng() * roomD * 0.85 + 0.02);
+
+      const bodyGeo = new THREE.BoxGeometry(bw, bh, bd);
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: 0x0c0c1a,
+        roughness: 0.8,
+        metalness: 0.2,
+      });
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.position.set(x, floorY + bh / 2, z);
+      cityGroup.add(body);
+
+      // Neon edge outline
+      const edgesGeo = new THREE.EdgesGeometry(bodyGeo);
+      const accent = palette[Math.floor(rng() * palette.length)];
+      const edgesMat = new THREE.LineBasicMaterial({
+        color: accent,
+        transparent: true,
+        opacity: 0.5 + rng() * 0.5,
+      });
+      const edges = new THREE.LineSegments(edgesGeo, edgesMat);
+      edges.position.copy(body.position);
+      cityGroup.add(edges);
+
+      // Window lights — small emissive rectangles on tall buildings
+      if (bh > 0.03) {
+        const rows = Math.floor(bh / 0.012);
+        const cols = Math.max(1, Math.floor(bw / 0.006));
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            if (rng() < 0.4) continue; // some windows off
+            const wy = floorY + 0.005 + r * 0.012;
+            const wx = x - bw / 2 + 0.003 + c * 0.006;
+            const winGeo = new THREE.PlaneGeometry(0.003, 0.005);
+            const winColor = rng() > 0.3 ? 0xffeebb : accent;
+            const winMat = new THREE.MeshBasicMaterial({
+              color: winColor,
+              transparent: true,
+              opacity: 0.4 + rng() * 0.6,
+            });
+            const win = new THREE.Mesh(winGeo, winMat);
+            win.position.set(wx, wy, z + bd / 2 + 0.0005);
+            cityGroup.add(win);
+          }
+        }
+      }
+    }
+
+    // --- Floating particles (dust / ambient light motes) ---
+    const particleCount = 120;
+    const positions = new Float32Array(particleCount * 3);
+    const colors = new Float32Array(particleCount * 3);
+    for (let i = 0; i < particleCount; i++) {
+      positions[i * 3] = (rng() - 0.5) * roomW * 0.9;
+      positions[i * 3 + 1] = floorY + rng() * roomH * 0.9;
+      positions[i * 3 + 2] = -(rng() * roomD * 0.9 + 0.01);
+      const c = new THREE.Color(palette[Math.floor(rng() * palette.length)]);
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+    const particleGeo = new THREE.BufferGeometry();
+    particleGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    particleGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const particleMat = new THREE.PointsMaterial({
+      size: 0.003,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.7,
+      sizeAttenuation: true,
+    });
+    this.particles = new THREE.Points(particleGeo, particleMat);
+    cityGroup.add(this.particles);
+
+    this.model = cityGroup;
+    this.scene.add(cityGroup);
+  }
+
+  private seededRandom(seed: number): () => number {
+    let s = seed;
+    return () => {
+      s = (s * 16807 + 0) % 2147483647;
+      return (s - 1) / 2147483646;
+    };
   }
 
   private createWireframeRoom(): void {
@@ -97,7 +199,7 @@ export class ThreeSceneManager {
     const roomHeight = screenDims.height;
     const roomDepth = 0.35;
     const gridDivisions = 8;
-    const gridColor = 0xff8c00;
+    const gridColor = 0x1a3a5a;
 
     const wallMaterial = new THREE.LineBasicMaterial({
       color: gridColor,
@@ -164,7 +266,7 @@ export class ThreeSceneManager {
     const screenFrame = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.PlaneGeometry(roomWidth, roomHeight)),
       new THREE.LineBasicMaterial({
-        color: 0xff0000,
+        color: 0x00ffff,
         linewidth: 4,
         depthTest: true,
         depthWrite: true
@@ -276,6 +378,22 @@ export class ThreeSceneManager {
     if (this.debugMode && this.debugHelpers.length > 1) {
       const worldPos = this.offAxisCamera.headPoseToWorldPosition(this.currentHeadPose);
       this.debugHelpers[1].position.set(worldPos.x, worldPos.y, worldPos.z);
+    }
+
+    // Animate particles — gentle upward drift
+    if (this.particles) {
+      const t = this.clock.getElapsedTime();
+      const pos = this.particles.geometry.attributes.position as THREE.BufferAttribute;
+      const screenDims = this.offAxisCamera.getScreenDimensions();
+      const floorY = -screenDims.height / 2;
+      const ceilY = screenDims.height / 2;
+      for (let i = 0; i < pos.count; i++) {
+        let y = pos.getY(i);
+        y += 0.00008 + Math.sin(t + i) * 0.00003;
+        if (y > ceilY) y = floorY;
+        pos.setY(i, y);
+      }
+      pos.needsUpdate = true;
     }
 
     this.renderer.render(this.scene, this.camera);

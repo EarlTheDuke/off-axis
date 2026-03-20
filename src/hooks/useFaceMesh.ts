@@ -89,7 +89,7 @@ export const useFaceMesh = ({ videoElement, canvasElement, onLoadingStateChange 
       if (!faceMeshRef.current) {
         faceMeshRef.current = new faceMesh.FaceMesh({
           locateFile: (file) => {
-            return `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`;
+            return `/mediapipe/face_mesh/${file}`;
           }
         });
 
